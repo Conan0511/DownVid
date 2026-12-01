@@ -104,14 +104,14 @@ export default function App() {
         <div className="bg-sheen" />
       </div>
 
-      {/* Slim Left Icon Rail (Desktop) */}
-      <aside className="relative z-10 hidden md:flex flex-col items-center justify-between w-[76px] shrink-0 border-r border-white/[0.08] bg-black/55 backdrop-blur-xl py-5 sticky top-0 h-screen select-none">
+      {/* Seamless Translucent Left Rail (Desktop) */}
+      <aside className="relative z-10 hidden md:flex flex-col items-center justify-between w-[84px] shrink-0 bg-gradient-to-r from-white/[0.06] via-white/[0.02] to-transparent py-5 sticky top-0 h-screen select-none">
         {/* Top Minimal Brand */}
         <button
           type="button"
           onClick={() => setTab('download')}
           title={sseConnected ? 'DownVid · connected' : 'DownVid · reconnecting'}
-          className="relative w-10 h-10 rounded-xl bg-white text-black flex items-center justify-center hover:opacity-90 active:scale-95 transition cursor-pointer"
+          className="relative w-10 h-10 rounded-xl bg-white text-black flex items-center justify-center shadow-[0_0_24px_rgba(255,255,255,0.22)] hover:opacity-90 active:scale-95 transition cursor-pointer"
         >
           <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 4v12" />
@@ -126,7 +126,7 @@ export default function App() {
         </button>
 
         {/* Center Nav Items */}
-        <nav className="flex flex-col items-center gap-1.5">
+        <nav className="flex flex-col items-center gap-1.5 p-1.5 rounded-2xl bg-gradient-to-b from-white/[0.07] to-white/[0.02] border border-white/[0.09] backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.35)]">
           {navItems.map((item) => {
             const Icon = item.icon
             const active = tab === item.id
@@ -135,16 +135,16 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`relative w-14 py-2.5 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
+                className={`relative w-12 py-2.5 rounded-xl flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
                   active
-                    ? 'bg-zinc-900 text-white'
-                    : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-950'
+                    ? 'bg-gradient-to-b from-white/[0.22] to-white/[0.10] text-white border border-white/[0.18] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]'
+                    : 'text-zinc-400 hover:text-white hover:bg-white/[0.06] border border-transparent'
                 }`}
               >
-                <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.2 : 1.8} />
+                <Icon className="w-[17px] h-[17px]" strokeWidth={active ? 2.2 : 1.8} />
                 <span className="text-[10px] font-medium tracking-tight">{item.label}</span>
                 {item.badge != null && (
-                  <span className="absolute top-1.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-white text-black text-[9px] font-semibold flex items-center justify-center tabular-nums">
+                  <span className="absolute top-1 right-1.5 min-w-[15px] h-[15px] px-1 rounded-full bg-white text-black text-[9px] font-semibold flex items-center justify-center tabular-nums">
                     {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 )}
@@ -160,7 +160,7 @@ export default function App() {
             api.openFolder().then((r) => notify(r.opened ? 'opened download folder' : r.path))
           }
           title={downloadDir ? `Open ${downloadDir}` : 'Open download folder'}
-          className="w-11 h-11 rounded-xl text-zinc-500 hover:text-white hover:bg-zinc-900 flex items-center justify-center transition cursor-pointer"
+          className="w-11 h-11 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.08] border border-transparent hover:border-white/[0.10] flex items-center justify-center transition cursor-pointer"
         >
           <FolderOpen className="w-[18px] h-[18px]" strokeWidth={1.8} />
         </button>
@@ -204,7 +204,7 @@ export default function App() {
       </main>
 
       {/* Mobile Bottom Dock */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-zinc-900 bg-black/95 backdrop-blur-md px-3 py-2 flex items-center justify-around">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-white/[0.10] bg-gradient-to-t from-white/[0.08] via-black/50 to-white/[0.03] backdrop-blur-xl px-3 py-2 flex items-center justify-around">
         {navItems.map((item) => {
           const Icon = item.icon
           const active = tab === item.id
