@@ -95,9 +95,17 @@ export default function App() {
   ]
 
   return (
-    <div className="min-h-screen bg-black text-white flex flex-col md:flex-row">
+    <div className="relative min-h-screen bg-black text-white flex flex-col md:flex-row">
+      {/* Moving White Gradient Background */}
+      <div className="bg-aurora-layer" aria-hidden="true">
+        <div className="bg-orb bg-orb-1" />
+        <div className="bg-orb bg-orb-2" />
+        <div className="bg-orb bg-orb-3" />
+        <div className="bg-sheen" />
+      </div>
+
       {/* Slim Left Icon Rail (Desktop) */}
-      <aside className="hidden md:flex flex-col items-center justify-between w-[76px] shrink-0 border-r border-zinc-900 bg-black py-5 sticky top-0 h-screen select-none">
+      <aside className="relative z-10 hidden md:flex flex-col items-center justify-between w-[76px] shrink-0 border-r border-white/[0.08] bg-black/55 backdrop-blur-xl py-5 sticky top-0 h-screen select-none">
         {/* Top Minimal Brand */}
         <button
           type="button"
@@ -159,7 +167,7 @@ export default function App() {
       </aside>
 
       {/* Main Content Canvas */}
-      <main className="flex-1 min-w-0 flex flex-col pb-20 md:pb-0">
+      <main className="relative z-10 flex-1 min-w-0 flex flex-col pb-20 md:pb-0">
         {tab === 'download' && (
           <DownloadPanel
             jobs={jobs}

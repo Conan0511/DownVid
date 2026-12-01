@@ -260,7 +260,7 @@ export default function DownloadPanel({ jobs, settings, downloadDir, onNotify, o
         {/* Iconic Link Input */}
         <form onSubmit={handleSubmit} className="w-full">
           {!batchMode ? (
-            <div className="relative flex items-center h-14 rounded-2xl bg-[#0d0d0f] border border-zinc-800 focus-within:border-zinc-500 transition-colors px-3.5 gap-2.5 shadow-[0_0_40px_rgba(255,255,255,0.02)]">
+            <div className="relative flex items-center h-14 rounded-2xl bg-black/55 backdrop-blur-xl border border-white/[0.12] focus-within:border-white/40 transition-colors px-3.5 gap-2.5 shadow-[0_8px_40px_rgba(0,0,0,0.45),0_0_50px_rgba(255,255,255,0.04)]">
               <Link2 className="w-[18px] h-[18px] text-zinc-500 shrink-0" />
               <input
                 type="url"
@@ -348,7 +348,7 @@ export default function DownloadPanel({ jobs, settings, downloadDir, onNotify, o
         {/* Cobalt-Style Minimal Control Strip */}
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
           {/* 3-Way Mode Pill */}
-          <div className="inline-flex items-center rounded-xl bg-[#0d0d0f] border border-zinc-900 p-1">
+          <div className="inline-flex items-center rounded-xl bg-black/55 backdrop-blur-xl border border-white/[0.09] p-1">
             {[
               { id: 'auto', label: 'auto' },
               { id: 'audio', label: 'audio' },
@@ -373,7 +373,7 @@ export default function DownloadPanel({ jobs, settings, downloadDir, onNotify, o
               <button
                 type="button"
                 onClick={() => setShowQualityMenu((v) => !v)}
-                className="rounded-xl bg-[#0d0d0f] border border-zinc-900 hover:border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 flex items-center gap-1.5 cursor-pointer transition"
+                className="rounded-xl bg-black/55 backdrop-blur-xl border border-white/[0.09] hover:border-white/25 px-3 py-1.5 text-xs text-zinc-200 flex items-center gap-1.5 cursor-pointer transition"
               >
                 <span>
                   {(mode === 'audio' ? AUDIO_QUALITIES : VIDEO_QUALITIES).find((q) => q.id === activePreset)?.label}
@@ -411,10 +411,10 @@ export default function DownloadPanel({ jobs, settings, downloadDir, onNotify, o
             <button
               type="button"
               onClick={() => setShowMore((v) => !v)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-1.5 transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-medium border flex items-center gap-1.5 transition cursor-pointer backdrop-blur-xl ${
                 showMore
-                  ? 'bg-zinc-900 border-zinc-700 text-white'
-                  : 'bg-[#0d0d0f] border-zinc-900 text-zinc-500 hover:text-zinc-200 hover:border-zinc-800'
+                  ? 'bg-white/15 border-white/25 text-white'
+                  : 'bg-black/55 border-white/[0.09] text-zinc-400 hover:text-white hover:border-white/20'
               }`}
             >
               <SlidersHorizontal className="w-3 h-3" />

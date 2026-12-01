@@ -33,13 +33,144 @@
 }
 
 .surface {
-  background-color: #0d0d0f;
-  border: 1px solid #1f1f23;
+  background-color: rgba(12, 12, 15, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .surface-elevated {
-  background-color: #141417;
-  border: 1px solid #26262b;
+  background-color: rgba(20, 20, 24, 0.78);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* ---------- Animated Moving White Gradient Background ---------- */
+
+.bg-aurora-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: radial-gradient(ellipse 90% 60% at 50% 0%, rgba(255, 255, 255, 0.07), #000000 72%);
+}
+
+.bg-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  will-change: transform, opacity;
+}
+
+.bg-orb-1 {
+  width: 58vw;
+  height: 58vw;
+  max-width: 780px;
+  max-height: 780px;
+  top: -22%;
+  left: -10%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.22) 0%, rgba(228, 228, 231, 0.08) 42%, transparent 72%);
+  animation: orbDriftOne 16s ease-in-out infinite alternate;
+}
+
+.bg-orb-2 {
+  width: 52vw;
+  height: 52vw;
+  max-width: 700px;
+  max-height: 700px;
+  bottom: -24%;
+  right: -12%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.18) 0%, rgba(212, 212, 216, 0.06) 45%, transparent 74%);
+  animation: orbDriftTwo 20s ease-in-out infinite alternate;
+}
+
+.bg-orb-3 {
+  width: 44vw;
+  height: 44vw;
+  max-width: 600px;
+  max-height: 600px;
+  top: 22%;
+  left: 34%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.13) 0%, rgba(244, 244, 245, 0.04) 48%, transparent 74%);
+  animation: orbDriftThree 14s ease-in-out infinite alternate;
+}
+
+.bg-sheen {
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    118deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.055) 46%,
+    rgba(255, 255, 255, 0.095) 50%,
+    rgba(255, 255, 255, 0.045) 54%,
+    transparent 70%
+  );
+  will-change: transform;
+  animation: sheenGlide 14s ease-in-out infinite alternate;
+}
+
+@keyframes orbDriftOne {
+  0% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+    opacity: 0.78;
+  }
+  50% {
+    transform: translate3d(26%, 18%, 0) scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(42%, 8%, 0) scale(0.96);
+    opacity: 0.85;
+  }
+}
+
+@keyframes orbDriftTwo {
+  0% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(-28%, -22%, 0) scale(1.14);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translate3d(-44%, -10%, 0) scale(0.95);
+    opacity: 0.8;
+  }
+}
+
+@keyframes orbDriftThree {
+  0% {
+    transform: translate3d(-16%, 10%, 0) scale(0.92);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translate3d(12%, -14%, 0) scale(1.12);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(22%, 12%, 0) scale(1);
+    opacity: 0.75;
+  }
+}
+
+@keyframes sheenGlide {
+  0% {
+    transform: translate3d(-18%, -6%, 0) rotate(-3deg);
+  }
+  100% {
+    transform: translate3d(18%, 6%, 0) rotate(3deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-orb,
+  .bg-sheen {
+    animation: none;
+  }
 }
 
 @keyframes fadeSlideUp {
