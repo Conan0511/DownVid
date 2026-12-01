@@ -254,7 +254,7 @@ export default function DownloadPanel({ jobs, settings, downloadDir, onNotify, o
               <path d="M10 19l8 8 8-8" opacity="0.45" />
             </svg>
           </div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-white">downvid</h1>
+          <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-white">DownVid</h1>
         </div>
 
         {/* Iconic Link Input */}

@@ -8,7 +8,7 @@ export default function CaptureSitesPanel({ onNotify }) {
   const [loading, setLoading] = useState(false)
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000'
-  const bookmarkletHref = `javascript:(function(){fetch('${origin}/api/downloads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:location.href,referer:location.href,title:document.title})}).then(function(r){if(!r.ok)throw new Error(r.status);alert('Queued in downvid!');}).catch(function(e){alert('downvid error: '+e.message);});})();`
+  const bookmarkletHref = `javascript:(function(){fetch('${origin}/api/downloads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:location.href,referer:location.href,title:document.title})}).then(function(r){if(!r.ok)throw new Error(r.status);alert('Queued in DownVid!');}).catch(function(e){alert('DownVid error: '+e.message);});})();`
 
   useEffect(() => {
     let active = true
@@ -83,7 +83,7 @@ export default function CaptureSitesPanel({ onNotify }) {
               draggable
               className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold cursor-grab active:cursor-grabbing transition"
             >
-              save to downvid
+              save to DownVid
             </a>
             <button
               type="button"

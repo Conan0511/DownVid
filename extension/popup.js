@@ -32,7 +32,7 @@ presetSelect.addEventListener('change', () => {
 
 async function sendToDownVid(payload) {
   const base = (serverInput.value.trim() || 'http://127.0.0.1:8000').replace(/\/+$/, '')
-  setStatus('sending to downvid...')
+  setStatus('sending to DownVid...')
   try {
     const res = await fetch(`${base}/api/downloads`, {
       method: 'POST',
@@ -43,7 +43,7 @@ async function sendToDownVid(payload) {
     if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`)
     setStatus('queued — saving to your computer!')
   } catch (err) {
-    setStatus(`error: ${err.message}. is downvid running?`, true)
+    setStatus(`error: ${err.message}. is DownVid running?`, true)
   }
 }
 
