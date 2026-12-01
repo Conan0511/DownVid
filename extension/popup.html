@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>downvid</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 14px;
+      width: 330px;
+      background: #000000;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+      font-size: 12px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .brand {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+    }
+    .card {
+      background: #0d0d0f;
+      border: 1px solid #1f1f23;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    label {
+      display: block;
+      color: #71717a;
+      margin-bottom: 4px;
+      font-size: 11px;
+    }
+    input, select {
+      width: 100%;
+      box-sizing: border-box;
+      background: #000000;
+      color: #ffffff;
+      border: 1px solid #27272a;
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 12px;
+      margin-bottom: 9px;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: #71717a; }
+    button {
+      width: 100%;
+      border: none;
+      border-radius: 9px;
+      padding: 9px 10px;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: #ffffff;
+      color: #000000;
+    }
+    .btn-primary:hover { background: #e4e4e7; }
+    .btn-small {
+      width: auto;
+      padding: 5px 10px;
+      font-size: 11px;
+      background: #ffffff;
+      color: #000000;
+    }
+    .stream-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 0;
+      border-top: 1px solid #18181b;
+    }
+    .stream-url {
+      font-family: monospace;
+      font-size: 10px;
+      color: #71717a;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 205px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #18181b;
+      color: #d4d4d8;
+      font-size: 10px;
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+    #status {
+      font-size: 11px;
+      margin-top: 8px;
+      min-height: 15px;
+      color: #a1a1aa;
+    }
+    #status.err { color: #f87171; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <span class="brand">downvid</span>
+    <a id="open-ui" href="http://127.0.0.1:8000" target="_blank" style="color:#71717a;text-decoration:none;font-size:11px;">open app ↗</a>
+  </div>
+
+  <div class="card">
+    <label for="server-url">local server</label>
+    <input id="server-url" type="text" value="http://127.0.0.1:8000" />
+    <label for="preset">format</label>
+    <select id="preset">
+      <option value="best_mkv">best (max original)</option>
+      <option value="best_mp4">best mp4</option>
+      <option value="1080p">1080p</option>
+      <option value="720p">720p</option>
+      <option value="audio_flac">flac lossless</option>
+      <option value="audio_mp3">mp3 320k</option>
+    </select>
+    <button id="send-page" class="btn-primary">save current page</button>
+    <div id="status"></div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:500;color:#d4d4d8;margin-bottom:6px;">detected streams</div>
+    <div id="streams" style="color:#52525b;font-size:11px;">play a video to detect hls / dash / mp4 streams...</div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

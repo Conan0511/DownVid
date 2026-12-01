@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "DownVid Companion",
+  "version": "1.1.0",
+  "description": "Send any webpage or sniffed HLS/DASH/MP4 video stream (including extensionless manifests) directly to your local DownVid downloader.",
+  "permissions": ["activeTab", "tabs", "webRequest", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Send to DownVid"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "downvid-companion@localhost",
+      "strict_min_version": "109.0"
+    }
+  }
+}
