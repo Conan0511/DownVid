@@ -6,13 +6,15 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: Full-stack Python + yt-dlp + FFmpeg + Node.js (EJS) + Playwright Chromium
+# Stage 2: Full-stack Python + yt-dlp + FFmpeg + Node.js (EJS)
 FROM python:3.12-slim
+
+ARG INSTALL_PLAYWRIGHT=0
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DOWNVID_CLOUD_MODE=1 \
-    DOWNVID_DOWNLOAD_DIR=/app/downloads \
+    DOWNVID_DOWNLOAD_DIR=/tmp/downvid-downloads \
     PORT=8000
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -24,13 +26,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY backend/requirements.txt ./backend/requirements.txt
-RUN pip install --no-cache-dir -r backend/requirements.txt \
-    && playwright install --with-deps chromium
+RUN pip install --no-cache-dir \
+    fastapi uvicorn[standard] python-multipart httpx beautifulsoup4 "yt-dlp[default]" gallery-dl \
+    && if [ "$INSTALL_PLAYWRIGHT" = "1" ]; then \
+         pip install --no-cache-dir playwright && playwright install --with-deps chromium; \
+       fi
 
 COPY backend/ ./backend/
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
-RUN mkdir -p /app/downloads /app/backend/cookies
+RUN mkdir -p /tmp/downvid-downloads /app/backend/cookies
 
 EXPOSE 8000
 

@@ -64,6 +64,21 @@ export default function DownloadPanel({
   const [showMore, setShowMore] = useState(false)
   const [showQualityMenu, setShowQualityMenu] = useState(false)
 
+  // Support Android PWA Share Target (?url=... or ?text=...) and iOS Shortcuts
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const raw = params.get('url') || params.get('text') || ''
+    if (raw) {
+      const match = raw.match(/https?:\/\/\S+/i)
+      const extracted = match ? match[0] : raw.trim()
+      if (extracted) {
+        setUrl(extracted)
+        window.history.replaceState({}, '', window.location.pathname)
+      }
+    }
+  }, [])
+
   useEffect(() => {
     if (!showQualityMenu) return
     const onKey = (e) => {

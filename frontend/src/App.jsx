@@ -18,7 +18,12 @@ export default function App() {
   const [serverEpoch, setServerEpoch] = useState(0)
   const [autoBrowserDownload, setAutoBrowserDownload] = useState(() => {
     const saved = localStorage.getItem('downvid_auto_browser_dl')
-    return saved === 'true'
+    if (saved !== null) return saved === 'true'
+    // Auto-enable browser saving on mobile devices so files go straight to phone Downloads/Files
+    if (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
+      return true
+    }
+    return false
   })
   const [toast, setToast] = useState(null)
   const triggeredDownloadsRef = useRef(new Set())
