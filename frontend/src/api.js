@@ -1,7 +1,36 @@
-const API_BASE = ''
+const STORAGE_KEY = 'downvid_server_url'
+
+export function isStaticPagesHost() {
+  if (typeof window === 'undefined') return false
+  return window.location.hostname.endsWith('.github.io')
+}
+
+export function getApiBase() {
+  if (typeof window === 'undefined') return ''
+  const saved = (localStorage.getItem(STORAGE_KEY) || '').trim().replace(/\/+$/, '')
+  if (saved) return saved
+  const envBase = (import.meta.env.VITE_API_BASE || '').trim().replace(/\/+$/, '')
+  if (envBase) return envBase
+  // On static GitHub Pages, default to local ./start.sh server unless user points to a cloud backend
+  if (isStaticPagesHost()) return 'http://127.0.0.1:8000'
+  return ''
+}
+
+export function setApiBase(url) {
+  const cleaned = (url || '').trim().replace(/\/+$/, '')
+  if (!cleaned) {
+    localStorage.removeItem(STORAGE_KEY)
+  } else {
+    localStorage.setItem(STORAGE_KEY, cleaned)
+  }
+}
+
+export function getEventsUrl() {
+  return `${getApiBase()}/api/events`
+}
 
 async function request(path, options = {}) {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${getApiBase()}${path}`, {
     headers: {
       ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       ...(options.headers || {}),
@@ -43,7 +72,7 @@ export const api = {
   updateEngine: () => request('/api/update-engine', { method: 'POST' }),
   fileUrl: (relPath, download = false) => {
     const encoded = relPath.split('/').map(encodeURIComponent).join('/')
-    return `/api/files/${encoded}${download ? '?download=1' : ''}`
+    return `${getApiBase()}/api/files/${encoded}${download ? '?download=1' : ''}`
   },
 }
 

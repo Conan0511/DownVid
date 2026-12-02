@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react'
 import { Search, Copy, Puzzle, Bookmark } from 'lucide-react'
-import { api } from '../api'
+import { api, getApiBase } from '../api'
 
 export default function CaptureSitesPanel({ onNotify }) {
   const [query, setQuery] = useState('')
   const [sitesData, setSitesData] = useState({ total_ytdlp: 0, total_gallery_dl: 0, matched: 0, sites: [] })
   const [loading, setLoading] = useState(false)
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000'
+  const origin = getApiBase() || (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000')
   const bookmarkletHref = `javascript:(function(){fetch('${origin}/api/downloads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:location.href,referer:location.href,title:document.title})}).then(function(r){if(!r.ok)throw new Error(r.status);alert('Queued in DownVid!');}).catch(function(e){alert('DownVid error: '+e.message);});})();`
 
   useEffect(() => {

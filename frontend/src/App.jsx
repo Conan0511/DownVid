@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, Folder, Compass, Settings, FolderOpen } from 'lucide-react'
-import { api } from './api'
+import { api, getApiBase, getEventsUrl, setApiBase } from './api'
 import DownloadPanel from './components/DownloadPanel'
 import LibraryPanel from './components/LibraryPanel'
 import CaptureSitesPanel from './components/CaptureSitesPanel'
@@ -15,7 +15,14 @@ export default function App() {
   const [hasCookiesFile, setHasCookiesFile] = useState(false)
   const [health, setHealth] = useState(null)
   const [sseConnected, setSseConnected] = useState(false)
+  const [serverEpoch, setServerEpoch] = useState(0)
+  const [autoBrowserDownload, setAutoBrowserDownload] = useState(() => {
+    const saved = localStorage.getItem('downvid_auto_browser_dl')
+    return saved === 'true'
+  })
   const [toast, setToast] = useState(null)
+  const triggeredDownloadsRef = useRef(new Set())
+  const downloadDirRef = useRef('')
 
   const notify = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -46,18 +53,25 @@ export default function App() {
       setSettings(s.settings)
       setHasCookiesFile(Boolean(s.has_cookies_file))
       setJobs(d.jobs || [])
+      if (h.cloud_mode && localStorage.getItem('downvid_auto_browser_dl') === null) {
+        setAutoBrowserDownload(true)
+      }
+      // Mark already-completed jobs so we don't auto-download old history on page load
+      for (const j of d.jobs || []) {
+        if (j.status === 'completed') triggeredDownloadsRef.current.add(j.id)
+      }
     } catch {
-      // ignore
+      setHealth(null)
     }
     loadLibrary()
   }, [loadLibrary])
 
   useEffect(() => {
     loadInitial()
-  }, [loadInitial])
+  }, [loadInitial, serverEpoch])
 
   useEffect(() => {
-    const es = new EventSource('/api/events')
+    const es = new EventSource(getEventsUrl())
     es.onopen = () => setSseConnected(true)
     es.onerror = () => setSseConnected(false)
     es.onmessage = (ev) => {
@@ -65,6 +79,9 @@ export default function App() {
         const msg = JSON.parse(ev.data)
         if (msg.event === 'snapshot' && Array.isArray(msg.jobs)) {
           setJobs(msg.jobs)
+          for (const j of msg.jobs) {
+            if (j.status === 'completed') triggeredDownloadsRef.current.add(j.id)
+          }
         } else if (msg.event === 'job_update' && msg.job) {
           setJobs((prev) => {
             const exists = prev.some((j) => j.id === msg.job.id)
@@ -73,6 +90,22 @@ export default function App() {
           })
           if (msg.job.status === 'completed') {
             loadLibrary()
+            if (autoBrowserDownload && !triggeredDownloadsRef.current.has(msg.job.id)) {
+              triggeredDownloadsRef.current.add(msg.job.id)
+              const root = (downloadDirRef.current || '').replace(/\/+$/, '')
+              const rel =
+                msg.job.filepath && root && msg.job.filepath.startsWith(root + '/')
+                  ? msg.job.filepath.slice(root.length + 1)
+                  : msg.job.filename || ''
+              if (rel) {
+                const a = document.createElement('a')
+                a.href = api.fileUrl(rel, true)
+                a.download = msg.job.filename || ''
+                document.body.appendChild(a)
+                a.click()
+                a.remove()
+              }
+            }
           }
         } else if (msg.event === 'job_deleted' && msg.job_id) {
           setJobs((prev) => prev.filter((j) => j.id !== msg.job_id))
@@ -82,10 +115,23 @@ export default function App() {
       }
     }
     return () => es.close()
-  }, [loadLibrary])
+  }, [loadLibrary, serverEpoch, autoBrowserDownload])
 
   const activeCount = jobs.filter((j) => ['queued', 'inspecting', 'downloading', 'merging'].includes(j.status)).length
   const downloadDir = settings?.download_dir || health?.download_dir || ''
+  downloadDirRef.current = downloadDir
+
+  const handleServerChange = (newUrl) => {
+    setApiBase(newUrl)
+    setServerEpoch((e) => e + 1)
+    notify(newUrl ? `connecting to ${newUrl}` : 'reset to default server')
+  }
+
+  const handleToggleAutoBrowserDownload = (val) => {
+    setAutoBrowserDownload(val)
+    localStorage.setItem('downvid_auto_browser_dl', String(val))
+    notify(val ? 'auto-download to browser enabled' : 'auto-download to browser disabled')
+  }
 
   const navItems = [
     { id: 'download', label: 'save', icon: Download, badge: activeCount || null },
@@ -173,9 +219,12 @@ export default function App() {
             jobs={jobs}
             settings={settings}
             downloadDir={downloadDir}
+            connected={sseConnected}
+            serverUrl={getApiBase()}
             onNotify={notify}
             onRefreshLibrary={loadLibrary}
             onOpenSites={() => setTab('capture')}
+            onOpenSettings={() => setTab('settings')}
           />
         )}
         {tab === 'library' && (
@@ -192,6 +241,11 @@ export default function App() {
           <SettingsPanel
             settings={settings}
             health={health}
+            connected={sseConnected}
+            serverUrl={getApiBase()}
+            autoBrowserDownload={autoBrowserDownload}
+            onServerChange={handleServerChange}
+            onToggleAutoBrowserDownload={handleToggleAutoBrowserDownload}
             hasCookiesFile={hasCookiesFile}
             onSaved={(newSettings, cookiesFlag) => {
               setSettings(newSettings)

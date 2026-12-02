@@ -42,7 +42,17 @@ const ENGINES = [
   { id: 'gallery_dl', label: 'gallery-dl' },
 ]
 
-export default function DownloadPanel({ jobs, settings, downloadDir, onNotify, onRefreshLibrary, onOpenSites }) {
+export default function DownloadPanel({
+  jobs,
+  settings,
+  downloadDir,
+  connected,
+  serverUrl,
+  onNotify,
+  onRefreshLibrary,
+  onOpenSites,
+  onOpenSettings,
+}) {
   // Primary mode: 'auto' (video) | 'audio' | 'pick' (inspect before saving)
   const [mode, setMode] = useState('auto')
   const [videoPreset, setVideoPreset] = useState('best_mkv')
@@ -422,6 +432,27 @@ export default function DownloadPanel({ jobs, settings, downloadDir, onNotify, o
             </button>
           </div>
         </div>
+
+        {/* Subtle Backend Offline Hint (e.g. when viewing static GitHub Pages without backend) */}
+        {!connected && (
+          <div className="mt-4 px-3.5 py-2.5 rounded-2xl surface flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 animate-in">
+            <div className="flex items-center gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+              <span>
+                backend offline ({serverUrl || 'local'}) — run <code className="text-zinc-200 font-mono">./start.sh</code> or set a cloud server URL
+              </span>
+            </div>
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="text-white hover:underline underline-offset-2 font-medium cursor-pointer shrink-0"
+              >
+                configure server →
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Collapsible Power-User Drawer (Hidden by Default) */}
         {showMore && (

@@ -151,6 +151,7 @@ async def health():
     active = sum(1 for j in jobs if j["status"] in ("queued", "inspecting", "downloading", "merging"))
     return {
         "status": "ok",
+        "cloud_mode": os.environ.get("DOWNVID_CLOUD_MODE", "").lower() in ("1", "true", "yes"),
         "versions": versions,
         "download_dir": settings["download_dir"],
         "home_downloads_dir": str((Path.home() / "Downloads" / "DownVid").resolve()),
@@ -356,6 +357,8 @@ async def delete_library_file(file_path: str):
 @app.post("/api/open-folder")
 async def open_folder(subpath: str = ""):
     root = _get_download_root()
+    if os.environ.get("DOWNVID_CLOUD_MODE", "").lower() in ("1", "true", "yes"):
+        return JSONResponse(status_code=200, content={"opened": False, "path": str(root), "message": "Running in cloud mode — use Save Copy to download to your device."})
     target = root
     if subpath:
         try:

@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: downvid
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DOWNVID_CLOUD_MODE
+        value: "1"
+      - key: DOWNVID_DOWNLOAD_DIR
+        value: /tmp/downvid-downloads

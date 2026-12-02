@@ -28,11 +28,27 @@ function Toggle({ checked, onChange }) {
   )
 }
 
-export default function SettingsPanel({ settings, health, hasCookiesFile, onSaved, onNotify }) {
+export default function SettingsPanel({
+  settings,
+  health,
+  connected,
+  serverUrl,
+  autoBrowserDownload,
+  onServerChange,
+  onToggleAutoBrowserDownload,
+  hasCookiesFile,
+  onSaved,
+  onNotify,
+}) {
   const [form, setForm] = useState(settings || {})
+  const [serverInput, setServerInput] = useState(serverUrl || '')
   const [saving, setSaving] = useState(false)
   const [updatingEngine, setUpdatingEngine] = useState(false)
   const [updateOutput, setUpdateOutput] = useState('')
+
+  useEffect(() => {
+    setServerInput(serverUrl || '')
+  }, [serverUrl])
 
   useEffect(() => {
     if (settings) setForm(settings)
@@ -111,6 +127,75 @@ export default function SettingsPanel({ settings, health, hasCookiesFile, onSave
           {saving ? 'saving...' : 'save changes'}
         </button>
       </div>
+
+      {/* Server Connection Group (GitHub Pages / Cloud / Local) */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between px-1">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">server connection</span>
+          <span className="text-[11px] flex items-center gap-1.5 text-zinc-400">
+            <span className={`w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+            {connected ? 'connected' : 'offline'}
+          </span>
+        </div>
+        <div className="rounded-2xl surface divide-y divide-zinc-900">
+          <div className="p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-zinc-200">backend api url</span>
+              <div className="flex items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServerInput('http://127.0.0.1:8000')
+                    onServerChange?.('http://127.0.0.1:8000')
+                  }}
+                  className="text-zinc-400 hover:text-white transition cursor-pointer"
+                >
+                  local (127.0.0.1:8000)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServerInput('')
+                    onServerChange?.('')
+                  }}
+                  className="text-zinc-500 hover:text-white transition cursor-pointer"
+                >
+                  same origin
+                </button>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="url"
+                value={serverInput}
+                onChange={(e) => setServerInput(e.target.value)}
+                placeholder="https://your-downvid.onrender.com or http://127.0.0.1:8000"
+                className="flex-1 rounded-xl bg-black border border-zinc-800 focus:border-zinc-500 px-3 py-2 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => onServerChange?.(serverInput)}
+                className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-semibold transition cursor-pointer shrink-0"
+              >
+                connect
+              </button>
+            </div>
+          </div>
+
+          <div className="p-4 flex items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-medium text-zinc-200">auto-download to browser</div>
+              <div className="text-[11px] text-zinc-500">
+                automatically save completed files through your browser (great for cloud / remote hosting)
+              </div>
+            </div>
+            <Toggle
+              checked={Boolean(autoBrowserDownload)}
+              onChange={(v) => onToggleAutoBrowserDownload?.(v)}
+            />
+          </div>
+        </div>
+      </section>
 
       {/* Storage Group */}
       <section className="space-y-2.5">
