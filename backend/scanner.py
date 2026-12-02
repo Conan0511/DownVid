@@ -11,13 +11,14 @@ from bs4 import BeautifulSoup
 from .security import SecurityError, validate_public_url
 
 MEDIA_URL_REGEX = re.compile(
-    r"""https?://[^\s"'<>\\`]+?\.(?:m3u8|mpd|mp4|webm|mov|m4v|mp3|m4a|opus|ogg|flac)(?:\?[^\s"'<>\\`]*)?""",
+    r"""(?:https?:)?//[^\s"'<>\\`]+?\.(?:m3u8|mpd|mp4|webm|mov|m4v|mp3|m4a|opus|ogg|flac)(?:\?[^\s"'<>\\`]*)?""",
     re.IGNORECASE,
 )
 
-# Catches HLS/DASH manifests without file extensions in common player configs (e.g. "file":"https://.../master")
+# Catches common HTML5/JS player configs (JWPlayer, Video.js, FluidPlayer, Plyr, HLS.js)
+# with either quoted or unquoted property names, plus .loadSource(...) / .src(...) calls
 PLAYER_STREAM_REGEX = re.compile(
-    r"""(?:["'](?:file|src|source|hls|hlsUrl|streamUrl|manifest|playlist|video_url|videoUrl|mediaUrl)["']\s*[:=]\s*["'])(https?://[^\s"'<>\\`]+)(?:["'])""",
+    r"""(?:(?:["']?(?:file|src|source|hls|hlsUrl|streamUrl|manifest|playlist|video_url|videoUrl|mediaUrl|contentUrl)["']?\s*[:=]\s*)|(?:(?:loadSource|src)\s*\(\s*))["']((?:https?:)?//[^\s"'<>\\`]+|/[^\s"'<>\\`]+?\.(?:m3u8|mpd|mp4|webm|mov|m4v)(?:\?[^\s"'<>\\`]*)?)["']""",
     re.IGNORECASE,
 )
 
@@ -63,6 +64,22 @@ ANTIBOT_MARKERS = (
     "g-recaptcha",
     "h-captcha",
     "ddos-guard",
+)
+
+STATIC_ASSET_EXTS = (
+    ".js",
+    ".css",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".svg",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".ico",
+    ".json",
 )
 
 DEFAULT_HEADERS = {
@@ -150,11 +167,12 @@ def _scan_html_document(
     # 1. <video> and <audio> tags + nested <source> + common data-* player attributes
     for tag in soup.find_all(["video", "audio"]):
         tname = tag.name
-        for attr in ("src", "data-src", "data-video", "data-video-url", "data-hls", "data-stream"):
+        for attr in ("src", "data-src", "data-lazy-src", "data-video", "data-video-url", "data-hls", "data-stream"):
             if tag.get(attr):
-                add_candidate(tag[attr], f"<{tname} {attr}>", f"HTML5 {tname.upper()}", "audio" if tname == "audio" else None)
+                hint = "audio" if tname == "audio" else (classify_media_url(tag[attr]) if classify_media_url(tag[attr]) != "embed" else "video")
+                add_candidate(tag[attr], f"<{tname} {attr}>", f"HTML5 {tname.upper()}", hint)
         for src in tag.find_all("source"):
-            raw = src.get("src") or src.get("data-src")
+            raw = src.get("src") or src.get("data-src") or src.get("data-lazy-src")
             if raw:
                 stype = (src.get("type") or "").lower()
                 hint = None
@@ -164,13 +182,15 @@ def _scan_html_document(
                     hint = "dash"
                 elif tname == "audio" or stype.startswith("audio/"):
                     hint = "audio"
-                elif stype.startswith("video/"):
-                    hint = "video"
+                elif tname == "video" or stype.startswith("video/"):
+                    hint = classify_media_url(raw)
+                    if hint == "embed":
+                        hint = "video"
                 add_candidate(raw, f"<{tname}><source>", stype or f"HTML5 {tname.upper()}", hint)
 
-    # 2. Elements with data-video-url / data-hls / data-mp4 attributes
-    for el in soup.find_all(attrs={"data-hls": True}) + soup.find_all(attrs={"data-video-url": True}) + soup.find_all(attrs={"data-stream-url": True}):
-        for attr in ("data-hls", "data-video-url", "data-stream-url"):
+    # 2. Elements with data-video-url / data-hls / data-mp4 / data-stream-url attributes
+    for attr in ("data-hls", "data-video-url", "data-stream-url", "data-mp4", "data-file"):
+        for el in soup.find_all(attrs={attr: True}):
             if el.get(attr):
                 add_candidate(el[attr], f"attr:{attr}", f"Player {attr}")
 
@@ -191,10 +211,17 @@ def _scan_html_document(
             continue
         _extract_jsonld(parsed, add_candidate)
 
-    # 5. Embedded iframes: known video hosts as direct candidates + generic player iframes for 1-level scan
+    # 5. Embedded iframes (including lazy-loaded data-src / data-lazy-src / data-litespeed-src)
     iframe_urls: list[str] = []
     for iframe in soup.find_all("iframe"):
-        src = iframe.get("src") or iframe.get("data-src") or ""
+        src = (
+            iframe.get("src")
+            or iframe.get("data-src")
+            or iframe.get("data-lazy-src")
+            or iframe.get("data-litespeed-src")
+            or iframe.get("data-embed-src")
+            or ""
+        )
         if not src or src.startswith(("about:", "javascript:", "data:")):
             continue
         abs_src = urljoin(final_url, src.strip())
@@ -205,28 +232,35 @@ def _scan_html_document(
             continue
         if any(host == d or host.endswith("." + d) for d in EMBED_DOMAINS):
             add_candidate(abs_src, "<iframe>", f"Embedded player ({host})", "embed")
-        else:
+        elif abs_src not in iframe_urls:
             iframe_urls.append(abs_src)
 
-    # 6. Regex scan across HTML/inline scripts for .m3u8 / .mpd / .mp4 / .webm URLs
+    # 6. Regex scan across HTML/inline scripts for .m3u8 / .mpd / .mp4 / .webm URLs (including // protocol-relative)
     unescaped_html = html.replace("\\/", "/").replace("\\u002F", "/").replace("\\u0026", "&")
     for match in MEDIA_URL_REGEX.finditer(unescaped_html):
         found = match.group(0).rstrip(".,;)]}")
         add_candidate(found, "page_script", f"Detected {classify_media_url(found).upper()} stream")
 
-    # 7. Player config key regex (e.g., file: "https://.../playlist.m3u8?token=..." or non-extension HLS)
+    # 7. Player config key & JS method regex (supports quoted & unquoted keys, relative & absolute URLs)
     for match in PLAYER_STREAM_REGEX.finditer(unescaped_html):
         found = match.group(1).rstrip(".,;)]}")
+        path_lower = urlparse(urljoin(final_url, found)).path.lower()
+        if path_lower.endswith(STATIC_ASSET_EXTS):
+            continue
         lower = found.lower()
-        if any(tok in lower for tok in (".m3u8", ".mpd", ".mp4", ".webm", "/hls/", "/manifest", "m3u8", "video")):
-            if not lower.endswith((".js", ".css", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".woff", ".woff2", ".ico")):
-                add_candidate(found, "player_config", f"Player stream ({classify_media_url(found).upper()})")
+        if any(tok in lower for tok in (".m3u8", ".mpd", ".mp4", ".webm", ".mov", "/hls/", "/manifest", "m3u8", "video", "stream", "playlist")):
+            mtype = classify_media_url(found)
+            if mtype == "embed" and any(tok in lower for tok in ("hls", "m3u8", "playlist", "manifest")):
+                mtype = "hls"
+            elif mtype == "embed":
+                mtype = "video"
+            add_candidate(found, "player_config", f"Player stream ({mtype.upper()})", mtype)
 
     return page_title, thumbnail, iframe_urls
 
 
 def scan_page_media(url: str, custom_headers: dict[str, str] | None = None, *, scan_iframes: bool = True) -> dict[str, Any]:
-    """Fetch a webpage (and up to 3 embedded player iframes) to extract non-DRM video/audio/HLS/DASH URLs."""
+    """Fetch a webpage (and up to 4 embedded player iframes) to extract non-DRM video/audio/HLS/DASH URLs."""
     validated_url = validate_public_url(url)
     headers = dict(DEFAULT_HEADERS)
     if custom_headers:
@@ -283,9 +317,9 @@ def scan_page_media(url: str, custom_headers: dict[str, str] | None = None, *, s
         html = resp.text[:2_000_000]
         page_title, thumbnail, iframe_urls = _scan_html_document(html, final_url, seen, candidates)
 
-        # Follow up to 3 non-ad iframes (1 level deep) if no direct HLS/DASH/video was found yet
+        # Follow up to 4 non-ad iframes (1 level deep) if no direct HLS/DASH/video was found yet
         if scan_iframes and iframe_urls and not any(c["type"] in ("hls", "dash", "video") for c in candidates):
-            for iframe_url in iframe_urls[:3]:
+            for iframe_url in iframe_urls[:4]:
                 try:
                     validate_public_url(iframe_url)
                     ir = client.get(iframe_url, headers={**headers, "Referer": final_url}, timeout=10.0)
@@ -296,6 +330,24 @@ def scan_page_media(url: str, custom_headers: dict[str, str] | None = None, *, s
                         continue
                     ir_final = str(ir.url)
                     validate_public_url(ir_final)
+                    ir_ct = ir.headers.get("content-type", "").lower()
+                    if any(
+                        ct in ir_ct
+                        for ct in ("video/", "audio/", "application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml")
+                    ):
+                        mtype = "hls" if "mpegurl" in ir_ct else ("dash" if "dash" in ir_ct else "video")
+                        if ir_final not in seen:
+                            seen.add(ir_final)
+                            candidates.append(
+                                {
+                                    "url": ir_final,
+                                    "type": mtype,
+                                    "source": "iframe:direct",
+                                    "label": f"Iframe {mtype.upper()} stream",
+                                    "referer": final_url,
+                                }
+                            )
+                        continue
                     _scan_html_document(
                         ir.text[:1_500_000],
                         ir_final,

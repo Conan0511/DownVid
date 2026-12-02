@@ -4,9 +4,37 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from backend.main import app
+from backend.scanner import _scan_html_document
+
+
+def test_scanner_patterns() -> None:
+    html = """
+    <html><head><title>Sample Video Page</title></head>
+    <body>
+      <script>
+        var player = jwplayer('v').setup({
+          file: '//cdn.example.com/media/master.m3u8?token=abc',
+          src: '/streams/clip.mp4'
+        });
+        hls.loadSource('https://video.example.com/hls/live/playlist.m3u8');
+      </script>
+      <iframe data-lazy-src="https://player.vimeo.com/video/123456"></iframe>
+    </body></html>
+    """
+    seen: set[str] = set()
+    cands: list[dict] = []
+    title, _, _ = _scan_html_document(html, "https://example.com/watch?id=1", seen, cands)
+    urls = {c["url"] for c in cands}
+    assert title == "Sample Video Page"
+    assert "https://cdn.example.com/media/master.m3u8?token=abc" in urls, urls
+    assert "https://example.com/streams/clip.mp4" in urls, urls
+    assert "https://video.example.com/hls/live/playlist.m3u8" in urls, urls
+    assert "https://player.vimeo.com/video/123456" in urls, urls
+    print(f"OK: scanner generic JS player & lazy-iframe detection ({len(cands)} streams)")
 
 
 def run_tests() -> None:
+    test_scanner_patterns()
     with TestClient(app) as client:
         # 1. Health check
         r = client.get("/api/health")
