@@ -12,7 +12,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any, AsyncGenerator
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import yt_dlp
 from yt_dlp.utils import DownloadCancelled, DownloadError
@@ -91,6 +91,34 @@ PRESETS: dict[str, dict[str, Any]] = {
 }
 
 DIRECT_STREAM_EXTS = (".m3u8", ".mpd", ".mp4", ".webm", ".mkv", ".mov", ".m4v", ".mp3", ".m4a", ".flac", ".wav", ".ogg", ".opus")
+
+
+def _normalize_media_url(url: str, *, allow_playlist: bool = False) -> str:
+    """Normalize mobile YouTube URLs and strip Mix/Radio params when downloading a single video."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host in ("m.youtube.com", "music.youtube.com") and parsed.path == "/watch":
+        netloc = "www.youtube.com"
+        params = parse_qsl(parsed.query, keep_blank_values=True)
+        if not allow_playlist:
+            params = [(k, v) for (k, v) in params if k not in ("list", "start_radio", "index", "ra")]
+        return urlunparse((parsed.scheme, netloc, parsed.path, parsed.params, urlencode(params), ""))
+    if host in ("www.youtube.com", "youtube.com") and parsed.path == "/watch" and not allow_playlist:
+        params = parse_qsl(parsed.query, keep_blank_values=True)
+        filtered = [(k, v) for (k, v) in params if k not in ("list", "start_radio", "index")]
+        if len(filtered) != len(params):
+            return urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, urlencode(filtered), ""))
+    return url
+
+
+def _is_youtube_url(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be")
+
+
+def _is_youtube_bot_error(msg: str) -> bool:
+    lower = (msg or "").lower()
+    return "sign in to confirm" in lower or "not a bot" in lower
 
 
 def _parse_timestamp_seconds(ts: str) -> float | None:
@@ -339,6 +367,7 @@ def inspect_url_sync(url: str, settings: dict[str, Any], options: dict[str, Any]
         }
 
     # Try yt-dlp metadata extraction first
+    inspect_url = _normalize_media_url(clean_url, allow_playlist=bool(options.get("allow_playlist", True)))
     ydl_opts = _build_common_ydl_opts(settings, options)
     ydl_opts.update(
         {
@@ -351,11 +380,28 @@ def inspect_url_sync(url: str, settings: dict[str, Any], options: dict[str, Any]
     ytdlp_error = ""
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(clean_url, download=False)
+            info = ydl.extract_info(inspect_url, download=False)
             if info:
-                return _format_inspection_result(clean_url, info)
+                return _format_inspection_result(inspect_url, info)
     except Exception as exc:
         ytdlp_error = format_user_error(str(exc))
+
+    # On YouTube cloud-IP bot check, retry with alternate non-web player clients before failing
+    if _is_youtube_url(inspect_url) and _is_youtube_bot_error(ytdlp_error):
+        alt_opts = dict(ydl_opts)
+        alt_opts["extractor_args"] = {"youtube": {"player_client": ["android_vr", "tv_embedded", "ios"]}}
+        try:
+            with yt_dlp.YoutubeDL(alt_opts) as ydl:
+                info = ydl.extract_info(inspect_url, download=False)
+                if info:
+                    return _format_inspection_result(inspect_url, info)
+        except Exception as exc2:
+            ytdlp_error = format_user_error(str(exc2))
+
+        raise RuntimeError(
+            "YouTube blocked this cloud server IP ('Sign in to confirm you're not a bot'). "
+            "Upload a cookies.txt file once in Settings → Authentication (or connect to your local ./start.sh server)."
+        )
 
     # If yt-dlp failed, check DRM first — never scan around DRM
     if "protected by DRM" in ytdlp_error:
@@ -798,8 +844,21 @@ class DownloadManager:
                 self._update_and_emit(job_id, status="cancelled", status_detail="Cancelled by user")
                 return
 
+            # If YouTube explicitly asked for sign-in / bot check, don't misreport it via generic page scan
+            if _is_youtube_url(url) and _is_youtube_bot_error(err_msg):
+                self._update_and_emit(
+                    job_id,
+                    status="failed",
+                    error=(
+                        "YouTube blocked this cloud server IP ('Sign in to confirm you're not a bot'). "
+                        "Upload a cookies.txt file once in Settings → Authentication, or connect to your local ./start.sh server."
+                    ),
+                    status_detail="YouTube cloud IP check",
+                )
+                return
+
             # In auto mode, gracefully fall back across Direct FFmpeg -> gallery-dl -> Deep Page Media Scan
-            if engine == "auto" and "protected by DRM" not in err_msg:
+            if engine == "auto" and "protected by DRM" not in err_msg and not _is_youtube_url(url):
                 path_lower = urlparse(url).path.lower()
                 if path_lower.endswith(DIRECT_STREAM_EXTS):
                     self._update_and_emit(job_id, engine="ffmpeg", status_detail="Switching to FFmpeg direct stream engine...")
@@ -1123,13 +1182,14 @@ class DownloadManager:
         if settings.get("subfolder_by_site"):
             ydl_opts["outtmpl"] = str(out_dir / "%(extractor_key)s" / template)
 
+        target_url = _normalize_media_url(job["url"], allow_playlist=bool(options.get("allow_playlist")))
         result_info = None
         last_exc: Exception | None = None
         for attempt in range(2):
             try:
                 with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                     if attempt == 1:
-                        # On 403 retry: clear cached player/tokens and try alternate client
+                        # On 403 or YouTube bot-check retry: clear cache and try alternate player clients
                         try:
                             ydl.cache.remove()
                         except Exception:
@@ -1137,23 +1197,32 @@ class DownloadManager:
                         ydl_opts_retry = dict(ydl_opts)
                         ydl_opts_retry["overwrites"] = True
                         ydl_opts_retry["continuedl"] = False
+                        if _is_youtube_url(target_url) and _is_youtube_bot_error(str(last_exc or "")):
+                            ydl_opts_retry["extractor_args"] = {
+                                "youtube": {"player_client": ["android_vr", "tv_embedded", "ios"]}
+                            }
+                            detail = "Retrying YouTube via alternate player client..."
+                        else:
+                            detail = "Retrying with fresh session..."
                         self._update_and_emit(
                             job_id,
                             status="downloading",
                             progress=0.0,
-                            status_detail="Retrying with fresh session after HTTP 403...",
+                            status_detail=detail,
                         )
                         with yt_dlp.YoutubeDL(ydl_opts_retry) as ydl2:
-                            result_info = ydl2.extract_info(job["url"], download=True)
+                            result_info = ydl2.extract_info(target_url, download=True)
                     else:
-                        result_info = ydl.extract_info(job["url"], download=True)
+                        result_info = ydl.extract_info(target_url, download=True)
                 last_exc = None
                 break
             except DownloadCancelled:
                 raise
             except Exception as exc:
                 last_exc = exc
-                if attempt == 0 and "403" in str(exc) and not cancel_ev.is_set():
+                err_str = str(exc)
+                should_retry = ("403" in err_str) or (_is_youtube_url(target_url) and _is_youtube_bot_error(err_str))
+                if attempt == 0 and should_retry and not cancel_ev.is_set():
                     continue
                 raise
 

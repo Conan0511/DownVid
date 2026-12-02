@@ -55,7 +55,12 @@ export default function DownloadPanel({
 }) {
   // Primary mode: 'auto' (video) | 'audio' | 'pick' (inspect before saving)
   const [mode, setMode] = useState('auto')
-  const [videoPreset, setVideoPreset] = useState('best_mkv')
+  const [videoPreset, setVideoPreset] = useState(() => {
+    if (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
+      return 'best_mp4'
+    }
+    return 'best_mkv'
+  })
   const [audioPreset, setAudioPreset] = useState('audio_flac')
 
   const [url, setUrl] = useState('')
@@ -448,13 +453,19 @@ export default function DownloadPanel({
           </div>
         </div>
 
-        {/* Subtle Backend Offline Hint (e.g. when viewing static GitHub Pages without backend) */}
+        {/* Subtle Backend Offline / Waking Hint */}
         {!connected && (
           <div className="mt-4 px-3.5 py-2.5 rounded-2xl surface flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 animate-in">
             <div className="flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
               <span>
-                backend offline ({serverUrl || 'local'}) — run <code className="text-zinc-200 font-mono">./start.sh</code> or set a cloud server URL
+                {serverUrl?.includes('onrender.com') ? (
+                  <>waking up cloud server... (first load takes ~30s on free tier)</>
+                ) : (
+                  <>
+                    backend offline ({serverUrl || 'local'}) — run <code className="text-zinc-200 font-mono">./start.sh</code> or set a cloud server URL
+                  </>
+                )}
               </span>
             </div>
             {onOpenSettings && (
@@ -864,6 +875,15 @@ export default function DownloadPanel({
                                   open extension setup →
                                 </button>
                               )}
+                              {job.error?.toLowerCase().includes('cookies.txt') && onOpenSettings && (
+                                <button
+                                  type="button"
+                                  onClick={onOpenSettings}
+                                  className="text-white underline underline-offset-2 hover:text-zinc-300 cursor-pointer ml-1"
+                                >
+                                  open settings →
+                                </button>
+                              )}
                             </>
                           )}
                         </div>
@@ -892,21 +912,22 @@ export default function DownloadPanel({
                         )}
                         {job.status === 'completed' && relPath && (
                           <>
+                            <a
+                              href={api.fileUrl(relPath, true)}
+                              download={job.filename || undefined}
+                              title="download to device"
+                              className="px-2.5 py-1 rounded-lg bg-white hover:bg-zinc-200 text-black text-[11px] font-semibold flex items-center gap-1 transition"
+                            >
+                              <Download className="w-3 h-3" /> save
+                            </a>
                             <button
                               type="button"
                               onClick={() => api.openFolder(relPath)}
                               title="open in folder"
-                              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition cursor-pointer"
+                              className="hidden sm:inline-flex p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition cursor-pointer"
                             >
                               <FolderOpen className="w-3.5 h-3.5" />
                             </button>
-                            <a
-                              href={api.fileUrl(relPath, true)}
-                              title="save browser copy"
-                              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </a>
                           </>
                         )}
                         {!isActive && (
