@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import os
 from pathlib import Path
 
@@ -44,3 +45,11 @@ DEFAULT_SETTINGS: dict = {
 }
 
 COOKIES_DIR.mkdir(parents=True, exist_ok=True)
+
+# Allow persisting cookies.txt across cloud container restarts via DOWNVID_COOKIES_B64 env var
+_cookies_b64 = os.environ.get("DOWNVID_COOKIES_B64", "").strip()
+if _cookies_b64 and not COOKIES_FILE.exists():
+    try:
+        COOKIES_FILE.write_bytes(base64.b64decode(_cookies_b64))
+    except Exception:
+        pass

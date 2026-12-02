@@ -338,13 +338,15 @@ def _build_common_ydl_opts(settings: dict[str, Any], options: dict[str, Any]) ->
 
     # On cloud datacenter IPs (e.g. Render) without cookies, prefer YouTube Innertube API clients
     # (android_vr / tv / ios) because YouTube's web HTML frequently hits consent/sorry pages on cloud IPs
-    if _is_cloud_mode() and not has_cookies:
-        opts["extractor_args"] = {
-            "youtube": {
-                "player_client": ["android_vr", "tv_embedded", "ios", "mweb", "web"],
-                "skip": ["webpage"],
+    if _is_cloud_mode():
+        opts["source_address"] = "0.0.0.0"  # Force IPv4 to avoid container IPv6 hangs with YouTube
+        if not has_cookies:
+            opts["extractor_args"] = {
+                "youtube": {
+                    "player_client": ["android_vr", "tv_embedded", "ios", "mweb", "web"],
+                    "skip": ["webpage"],
+                }
             }
-        }
 
     return opts
 
