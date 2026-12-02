@@ -118,7 +118,21 @@ def _is_youtube_url(url: str) -> bool:
 
 def _is_youtube_bot_error(msg: str) -> bool:
     lower = (msg or "").lower()
-    return "sign in to confirm" in lower or "not a bot" in lower
+    return any(
+        k in lower
+        for k in (
+            "sign in to confirm",
+            "not a bot",
+            "failed to extract any player response",
+            "unable to extract initial player response",
+            "http error 429",
+            "too many requests",
+        )
+    )
+
+
+def _is_cloud_mode() -> bool:
+    return os.environ.get("DOWNVID_CLOUD_MODE", "").lower() in ("1", "true", "yes")
 
 
 def _parse_timestamp_seconds(ts: str) -> float | None:
@@ -314,10 +328,23 @@ def _build_common_ydl_opts(settings: dict[str, Any], options: dict[str, Any]) ->
 
     # Cookies: uploaded cookies.txt or browser cookies
     cookies_browser = (options.get("cookies_browser") if options.get("cookies_browser") is not None else settings.get("cookies_browser", "")) or ""
+    has_cookies = False
     if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0 and options.get("use_cookies_file", True):
         opts["cookiefile"] = str(COOKIES_FILE)
+        has_cookies = True
     elif cookies_browser:
         opts["cookiesfrombrowser"] = (cookies_browser,)
+        has_cookies = True
+
+    # On cloud datacenter IPs (e.g. Render) without cookies, prefer YouTube Innertube API clients
+    # (android_vr / tv / ios) because YouTube's web HTML frequently hits consent/sorry pages on cloud IPs
+    if _is_cloud_mode() and not has_cookies:
+        opts["extractor_args"] = {
+            "youtube": {
+                "player_client": ["android_vr", "tv_embedded", "ios", "mweb", "web"],
+                "skip": ["webpage"],
+            }
+        }
 
     return opts
 
@@ -389,7 +416,7 @@ def inspect_url_sync(url: str, settings: dict[str, Any], options: dict[str, Any]
     # On YouTube cloud-IP bot check, retry with alternate non-web player clients before failing
     if _is_youtube_url(inspect_url) and _is_youtube_bot_error(ytdlp_error):
         alt_opts = dict(ydl_opts)
-        alt_opts["extractor_args"] = {"youtube": {"player_client": ["android_vr", "tv_embedded", "ios"]}}
+        alt_opts["extractor_args"] = {"youtube": {"player_client": ["ios", "android_vr", "tv_embedded"], "skip": ["webpage"]}}
         try:
             with yt_dlp.YoutubeDL(alt_opts) as ydl:
                 info = ydl.extract_info(inspect_url, download=False)
@@ -399,8 +426,8 @@ def inspect_url_sync(url: str, settings: dict[str, Any], options: dict[str, Any]
             ytdlp_error = format_user_error(str(exc2))
 
         raise RuntimeError(
-            "YouTube blocked this cloud server IP ('Sign in to confirm you're not a bot'). "
-            "Upload a cookies.txt file once in Settings → Authentication (or connect to your local ./start.sh server)."
+            "YouTube blocked this cloud server IP. Upload a cookies.txt file once in Settings → Authentication "
+            "(or connect to your local ./start.sh server)."
         )
 
     # If yt-dlp failed, check DRM first — never scan around DRM
@@ -1199,9 +1226,9 @@ class DownloadManager:
                         ydl_opts_retry["continuedl"] = False
                         if _is_youtube_url(target_url) and _is_youtube_bot_error(str(last_exc or "")):
                             ydl_opts_retry["extractor_args"] = {
-                                "youtube": {"player_client": ["android_vr", "tv_embedded", "ios"]}
+                                "youtube": {"player_client": ["ios", "android_vr", "tv_embedded"], "skip": ["webpage"]}
                             }
-                            detail = "Retrying YouTube via alternate player client..."
+                            detail = "Retrying YouTube via Innertube API client..."
                         else:
                             detail = "Retrying with fresh session..."
                         self._update_and_emit(
