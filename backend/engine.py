@@ -215,6 +215,34 @@ def _detect_js_runtimes() -> dict[str, dict[str, str]]:
     return runtimes
 
 
+_FFMPEG_HLS_FLAGS_CACHE: list[str] | None = None
+
+
+def _detect_ffmpeg_hls_flags() -> list[str]:
+    """Detect supported FFmpeg HLS demuxer flags so non-standard CDN segment extensions work cleanly."""
+    global _FFMPEG_HLS_FLAGS_CACHE
+    if _FFMPEG_HLS_FLAGS_CACHE is not None:
+        return list(_FFMPEG_HLS_FLAGS_CACHE)
+    flags: list[str] = []
+    try:
+        out = subprocess.check_output(
+            ["ffmpeg", "-hide_banner", "-h", "demuxer=hls"],
+            text=True,
+            stderr=subprocess.STDOUT,
+            timeout=5,
+        )
+        if "-allowed_extensions" in out:
+            flags.extend(["-allowed_extensions", "ALL"])
+        if "-allowed_segment_extensions" in out:
+            flags.extend(["-allowed_segment_extensions", "ALL"])
+        if "-extension_picky" in out:
+            flags.extend(["-extension_picky", "0"])
+    except Exception:
+        flags = ["-allowed_extensions", "ALL"]
+    _FFMPEG_HLS_FLAGS_CACHE = flags
+    return list(flags)
+
+
 def _build_common_ydl_opts(settings: dict[str, Any], options: dict[str, Any]) -> dict[str, Any]:
     opts: dict[str, Any] = {
         "quiet": True,
@@ -229,7 +257,12 @@ def _build_common_ydl_opts(settings: dict[str, Any], options: dict[str, Any]) ->
         "concurrent_fragment_downloads": 4,
         "http_chunk_size": 10 * 1024 * 1024,  # 10 MB chunks reduce YouTube throttling/403 on large files
         "continuedl": True,
+        "hls_prefer_native": True,
     }
+
+    hls_flags = _detect_ffmpeg_hls_flags()
+    if hls_flags:
+        opts["external_downloader_args"] = {"ffmpeg_i": hls_flags}
 
     js_runtimes = _detect_js_runtimes()
     if js_runtimes:
@@ -1177,6 +1210,11 @@ class DownloadManager:
 
         cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1"]
 
+        is_hls = classify_media_url(url) == "hls" or ".m3u8" in url.lower()
+        if is_hls:
+            cmd.extend(["-protocol_whitelist", "file,http,https,tcp,tls,crypto"])
+            cmd.extend(_detect_ffmpeg_hls_flags())
+
         headers_lines: list[str] = []
         if options.get("referer"):
             ref = str(options["referer"]).strip()
@@ -1214,7 +1252,7 @@ class DownloadManager:
         else:
             cmd.extend(["-c", "copy"])
             if ext == "mp4":
-                cmd.extend(["-bsf:a", "aac_adtstoasc", "-movflags", "+faststart"])
+                cmd.extend(["-movflags", "+faststart"])
 
         cmd.append(str(out_path))
 
