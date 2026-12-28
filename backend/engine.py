@@ -32,31 +32,31 @@ PRESETS: dict[str, dict[str, Any]] = {
     },
     "best_mp4": {
         "label": "Best Video (MP4)",
-        "format": "bestvideo*+bestaudio/best",
+        "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo*+bestaudio[ext=m4a]/bestvideo*+bestaudio[acodec^=mp4a]/bestvideo*+bestaudio/best",
         "merge_output_format": "mp4",
         "audio_only": False,
     },
     "2160p": {
         "label": "4K Ultra HD (2160p)",
-        "format": "bestvideo[height<=2160]+bestaudio/best[height<=2160]/best",
+        "format": "bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=2160]+bestaudio[ext=m4a]/bestvideo[height<=2160]+bestaudio[acodec^=mp4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]/best",
         "merge_output_format": "mp4",
         "audio_only": False,
     },
     "1080p": {
         "label": "Full HD (1080p)",
-        "format": "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
+        "format": "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio[acodec^=mp4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
         "merge_output_format": "mp4",
         "audio_only": False,
     },
     "720p": {
         "label": "HD (720p)",
-        "format": "bestvideo[height<=720]+bestaudio/best[height<=720]/best",
+        "format": "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio[acodec^=mp4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best",
         "merge_output_format": "mp4",
         "audio_only": False,
     },
     "480p": {
         "label": "SD (480p)",
-        "format": "bestvideo[height<=480]+bestaudio/best[height<=480]/best",
+        "format": "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio[acodec^=mp4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best",
         "merge_output_format": "mp4",
         "audio_only": False,
     },
@@ -114,6 +114,76 @@ def _normalize_media_url(url: str, *, allow_playlist: bool = False) -> str:
 def _is_youtube_url(url: str) -> bool:
     host = (urlparse(url).hostname or "").lower()
     return host in ("youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be")
+
+
+def _is_youtube_split_stream(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host == "googlevideo.com" or host.endswith(".googlevideo.com")
+
+
+def _ensure_mp4_compatible_audio(path: Path) -> None:
+    """If an .mp4 file has a non-MP4-universal audio codec (e.g. opus/vorbis), transcode only audio to AAC."""
+    if path.suffix.lower() != ".mp4" or not path.exists():
+        return
+    try:
+        out = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "a",
+                "-show_entries",
+                "stream=codec_name",
+                "-of",
+                "csv=p=0",
+                str(path),
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+        )
+    except Exception:
+        return
+    codecs = [line.strip().lower() for line in out.splitlines() if line.strip()]
+    if not codecs:
+        return
+    universal_mp4_audio = {"aac", "mp3", "ac3", "eac3", "alac"}
+    if all(c in universal_mp4_audio for c in codecs):
+        return
+    tmp_path = path.with_name(f".{path.stem}.aac_fix{path.suffix}")
+    try:
+        res = subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(path),
+                "-map",
+                "0",
+                "-c",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-movflags",
+                "+faststart",
+                str(tmp_path),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=300,
+        )
+        if res.returncode == 0 and tmp_path.exists() and tmp_path.stat().st_size > 0:
+            tmp_path.replace(path)
+        elif tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
 
 
 def _is_youtube_bot_error(msg: str) -> bool:
@@ -691,6 +761,13 @@ class DownloadManager:
 
     def enqueue(self, payload: dict[str, Any]) -> dict[str, Any]:
         clean_url = validate_public_url(payload["url"])
+        referer_url = (payload.get("referer") or "").strip()
+        # YouTube's googlevideo.com URLs are split video-only/audio-only streams; use the YouTube page URL so audio merges
+        if _is_youtube_split_stream(clean_url) and referer_url and _is_youtube_url(referer_url):
+            try:
+                clean_url = validate_public_url(referer_url)
+            except SecurityError:
+                pass
         settings = self.db.get_settings()
         job_id = uuid.uuid4().hex[:12]
         preset = payload.get("preset") or settings.get("default_preset", "best_mkv")
@@ -955,7 +1032,7 @@ class DownloadManager:
                     except DownloadCancelled:
                         self._update_and_emit(job_id, status="cancelled", status_detail="Cancelled by user")
                         return
-                    except RuntimeError as b_exc:
+                    except Exception as b_exc:
                         err_msg = format_user_error(str(b_exc))
 
                 if scan_result and scan_result.get("antibot_blocked"):
@@ -1279,6 +1356,10 @@ class DownloadManager:
                 if cand.exists():
                     resolved_path = cand
                     break
+
+        if resolved_path and resolved_path.suffix.lower() == ".mp4" and not preset.get("audio_only"):
+            self._update_and_emit(job_id, status="merging", progress=99.8, status_detail="Ensuring compatible MP4 audio...")
+            _ensure_mp4_compatible_audio(resolved_path)
 
         filesize = resolved_path.stat().st_size if (resolved_path and resolved_path.exists()) else None
         self._update_and_emit(

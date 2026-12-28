@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import time
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -45,6 +46,32 @@ def _classify_content_type(ct: str) -> str | None:
     if lower.startswith("audio/"):
         return "audio"
     return None
+
+
+def _find_system_chromium() -> str | None:
+    for binary in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "microsoft-edge", "microsoft-edge-stable", "brave-browser"):
+        path = shutil.which(binary)
+        if path:
+            return path
+    return None
+
+
+def _launch_chromium(pw):
+    try:
+        return pw.chromium.launch(headless=True)
+    except Exception as first_err:
+        sys_bin = _find_system_chromium()
+        if sys_bin:
+            try:
+                return pw.chromium.launch(headless=True, executable_path=sys_bin)
+            except Exception:
+                pass
+        msg = str(first_err)
+        if "Executable doesn't exist" in msg:
+            raise RuntimeError(
+                "Headless Chromium is not installed. Run `.venv/bin/playwright install chromium` and retry."
+            ) from first_err
+        raise RuntimeError(f"Headless browser failed to start: {msg.splitlines()[0]}") from first_err
 
 
 def sniff_js_page_media(
@@ -105,7 +132,7 @@ def sniff_js_page_media(
         )
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
+        browser = _launch_chromium(pw)
         try:
             extra_headers = {}
             user_agent = (
