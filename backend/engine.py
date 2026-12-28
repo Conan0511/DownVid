@@ -383,12 +383,7 @@ def _build_common_ydl_opts(settings: dict[str, Any], options: dict[str, Any]) ->
     # Custom headers (Referer, Origin, User-Agent, etc.)
     headers: dict[str, str] = {}
     if options.get("referer"):
-        ref = str(options["referer"]).strip()
-        headers["Referer"] = ref
-        if not options.get("origin"):
-            rp = urlparse(ref)
-            if rp.scheme and rp.netloc:
-                headers["Origin"] = f"{rp.scheme}://{rp.netloc}"
+        headers["Referer"] = str(options["referer"]).strip()
     if options.get("origin"):
         headers["Origin"] = str(options["origin"]).strip()
     if options.get("user_agent"):
@@ -967,11 +962,11 @@ class DownloadManager:
             if engine == "auto" and "protected by DRM" not in err_msg and not _is_youtube_url(url):
                 path_lower = urlparse(url).path.lower()
                 if path_lower.endswith(DIRECT_STREAM_EXTS):
-                    self._update_and_emit(job_id, engine="ffmpeg", status_detail="Switching to FFmpeg direct stream engine...")
+                    self._update_and_emit(job_id, status_detail="Switching to FFmpeg direct stream engine...")
                     self._run_ffmpeg_direct(job, settings, cancel_ev)
                     return
                 if _gallery_dl_supports(url):
-                    self._update_and_emit(job_id, engine="gallery_dl", status_detail="Switching to gallery-dl engine...")
+                    self._update_and_emit(job_id, status_detail="Switching to gallery-dl engine...")
                     self._run_gallery_dl(job, settings, cancel_ev)
                     return
 
@@ -1387,53 +1382,56 @@ class DownloadManager:
         ext = preset.get("audio_codec", "mp4") if preset.get("audio_only") else (preset.get("merge_output_format") or "mp4")
         out_path = out_dir / f"{base_name}_{job_id[:6]}.{ext}"
 
-        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1"]
+        def _build_ffmpeg_cmd(include_origin: bool) -> list[str]:
+            c = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-progress", "pipe:1"]
+            is_hls = classify_media_url(url) == "hls" or ".m3u8" in url.lower()
+            if is_hls:
+                c.extend(["-protocol_whitelist", "file,http,https,tcp,tls,crypto"])
+                c.extend(_detect_ffmpeg_hls_flags())
 
-        is_hls = classify_media_url(url) == "hls" or ".m3u8" in url.lower()
-        if is_hls:
-            cmd.extend(["-protocol_whitelist", "file,http,https,tcp,tls,crypto"])
-            cmd.extend(_detect_ffmpeg_hls_flags())
+            target_parsed = urlparse(url)
+            headers_lines: list[str] = []
+            if options.get("referer"):
+                ref = str(options["referer"]).strip()
+                headers_lines.append(f"Referer: {ref}")
+                if include_origin and not options.get("origin"):
+                    rp = urlparse(ref)
+                    # Only synthesize Origin for cross-origin requests (browsers omit Origin on same-origin GETs)
+                    if rp.scheme and rp.netloc and rp.netloc.lower() != (target_parsed.netloc or "").lower():
+                        headers_lines.append(f"Origin: {rp.scheme}://{rp.netloc}")
+            if include_origin and options.get("origin"):
+                headers_lines.append(f"Origin: {str(options['origin']).strip()}")
+            if options.get("user_agent"):
+                c.extend(["-user_agent", str(options["user_agent"])])
+            if headers_lines:
+                c.extend(["-headers", "\r\n".join(headers_lines) + "\r\n"])
 
-        headers_lines: list[str] = []
-        if options.get("referer"):
-            ref = str(options["referer"]).strip()
-            headers_lines.append(f"Referer: {ref}")
-            if not options.get("origin"):
-                rp = urlparse(ref)
-                if rp.scheme and rp.netloc:
-                    headers_lines.append(f"Origin: {rp.scheme}://{rp.netloc}")
-        if options.get("origin"):
-            headers_lines.append(f"Origin: {str(options['origin']).strip()}")
-        if options.get("user_agent"):
-            cmd.extend(["-user_agent", str(options["user_agent"])])
-        if headers_lines:
-            cmd.extend(["-headers", "\r\n".join(headers_lines) + "\r\n"])
+            start_s = _parse_timestamp_seconds(options.get("clip_start", ""))
+            end_s = _parse_timestamp_seconds(options.get("clip_end", ""))
+            if start_s is not None:
+                c.extend(["-ss", str(start_s)])
+            if end_s is not None:
+                c.extend(["-to", str(end_s)])
 
-        start_s = _parse_timestamp_seconds(options.get("clip_start", ""))
-        end_s = _parse_timestamp_seconds(options.get("clip_end", ""))
-        if start_s is not None:
-            cmd.extend(["-ss", str(start_s)])
-        if end_s is not None:
-            cmd.extend(["-to", str(end_s)])
+            c.extend(["-i", url])
 
-        cmd.extend(["-i", url])
-
-        if preset.get("audio_only"):
-            cmd.extend(["-vn"])
-            if preset.get("audio_codec") == "mp3":
-                cmd.extend(["-c:a", "libmp3lame", "-b:a", "320k"])
-            elif preset.get("audio_codec") == "flac":
-                cmd.extend(["-c:a", "flac"])
-            elif preset.get("audio_codec") == "opus":
-                cmd.extend(["-c:a", "libopus", "-b:a", "192k"])
+            if preset.get("audio_only"):
+                c.extend(["-vn"])
+                if preset.get("audio_codec") == "mp3":
+                    c.extend(["-c:a", "libmp3lame", "-b:a", "320k"])
+                elif preset.get("audio_codec") == "flac":
+                    c.extend(["-c:a", "flac"])
+                elif preset.get("audio_codec") == "opus":
+                    c.extend(["-c:a", "libopus", "-b:a", "192k"])
+                else:
+                    c.extend(["-c:a", "aac", "-b:a", "256k"])
             else:
-                cmd.extend(["-c:a", "aac", "-b:a", "256k"])
-        else:
-            cmd.extend(["-c", "copy"])
-            if ext == "mp4":
-                cmd.extend(["-movflags", "+faststart"])
+                c.extend(["-c", "copy"])
+                if ext == "mp4":
+                    c.extend(["-movflags", "+faststart"])
 
-        cmd.append(str(out_path))
+            c.append(str(out_path))
+            return c
 
         self._update_and_emit(
             job_id,
@@ -1443,35 +1441,45 @@ class DownloadManager:
             status_detail="Downloading & remuxing stream via FFmpeg...",
         )
 
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        with self._lock:
-            self._active_procs[job_id] = proc
+        stderr_text = ""
+        ret = 1
+        for attempt, include_origin in enumerate((True, False)):
+            if attempt == 1:
+                self._update_and_emit(job_id, status_detail="Retrying stream without Origin header...")
+            proc = subprocess.Popen(_build_ffmpeg_cmd(include_origin), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            with self._lock:
+                self._active_procs[job_id] = proc
 
-        total_bytes = 0
-        last_emit = 0.0
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            if cancel_ev.is_set():
-                proc.terminate()
+            total_bytes = 0
+            last_emit = 0.0
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                if cancel_ev.is_set():
+                    proc.terminate()
+                    break
+                line = line.strip()
+                if line.startswith("total_size="):
+                    try:
+                        total_bytes = int(line.split("=", 1)[1])
+                    except ValueError:
+                        pass
+                elif line.startswith("out_time=") and time.time() - last_emit > 0.5:
+                    last_emit = time.time()
+                    ts = line.split("=", 1)[1].split(".")[0]
+                    self._update_and_emit(
+                        job_id,
+                        status="downloading",
+                        downloaded_bytes=total_bytes or None,
+                        status_detail=f"Streaming via FFmpeg ({ts})...",
+                    )
+
+            stderr_text = proc.stderr.read() if proc.stderr else ""
+            ret = proc.wait()
+
+            if cancel_ev.is_set() or (ret == 0 and out_path.exists()):
                 break
-            line = line.strip()
-            if line.startswith("total_size="):
-                try:
-                    total_bytes = int(line.split("=", 1)[1])
-                except ValueError:
-                    pass
-            elif line.startswith("out_time=") and time.time() - last_emit > 0.5:
-                last_emit = time.time()
-                ts = line.split("=", 1)[1].split(".")[0]
-                self._update_and_emit(
-                    job_id,
-                    status="downloading",
-                    downloaded_bytes=total_bytes or None,
-                    status_detail=f"Streaming via FFmpeg ({ts})...",
-                )
-
-        stderr_text = proc.stderr.read() if proc.stderr else ""
-        ret = proc.wait()
+            if "403" not in stderr_text:
+                break
 
         if cancel_ev.is_set():
             if out_path.exists():
@@ -1480,6 +1488,11 @@ class DownloadManager:
             return
 
         if ret != 0 or not out_path.exists():
+            if "403" in stderr_text:
+                raise RuntimeError(
+                    "Stream returned HTTP 403 Forbidden (the signed stream URL may have expired or requires the original browser session). "
+                    "Reload the video page and capture a fresh stream link."
+                )
             raise RuntimeError(stderr_text.strip() or f"FFmpeg exited with code {ret}")
 
         self._update_and_emit(
