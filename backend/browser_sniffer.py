@@ -186,6 +186,19 @@ def sniff_js_page_media(
                     mtype = _classify_content_type(ct)
                     if not mtype and MEDIA_URL_PATTERN.search(resp_url):
                         mtype = classify_media_url(resp_url)
+
+                    # RFC 8216 check: some CDNs serve HLS manifests as text/plain or octet-stream without .m3u8 extension
+                    body_preview = ""
+                    if not mtype and any(tok in resp_url.lower() for tok in ("m3u8", "hls", "playlist", "master", "manifest")):
+                        ct_low = ct.lower()
+                        if (not ct_low or any(t in ct_low for t in ("text/", "octet-stream", "application/json", "mpegurl"))) and content_len < 256_000:
+                            try:
+                                body_preview = response.text()[:200_000]
+                                if body_preview.lstrip().startswith("#EXTM3U"):
+                                    mtype = "hls"
+                            except Exception:
+                                pass
+
                     if not mtype:
                         return
 
@@ -196,7 +209,7 @@ def sniff_js_page_media(
                     # Inspect small HLS/DASH manifests for DRM markers (never bypass DRM)
                     if mtype in ("hls", "dash") and content_len < 512_000:
                         try:
-                            body = response.text()[:200_000].lower()
+                            body = (body_preview or response.text()[:200_000]).lower()
                             if any(marker in body for marker in DRM_MANIFEST_MARKERS):
                                 drm_detected = True
                                 return
@@ -243,44 +256,57 @@ def sniff_js_page_media(
                     if any(c["type"] in ("hls", "dash") for c in candidates) and (deadline - time.monotonic()) < 5.5:
                         break
 
-                # Inspect rendered DOM for <video>/<audio>/<source> tags and metadata
+                # Inspect rendered DOM across main page and embedded child iframes for <video>/<audio>/<source>
                 try:
                     page_title = (page.title() or "").strip()
-                    dom_info = page.evaluate(
-                        """() => {
-                            const ogTitle = document.querySelector('meta[property="og:title"]')?.content || '';
-                            const ogImage = document.querySelector('meta[property="og:image"]')?.content || '';
-                            const media = [];
-                            document.querySelectorAll('video, audio').forEach((el) => {
-                                const tag = el.tagName.toLowerCase();
-                                if (el.currentSrc && !el.currentSrc.startsWith('blob:')) {
-                                    media.push({ url: el.currentSrc, tag });
-                                }
-                                if (el.src && !el.src.startsWith('blob:')) {
-                                    media.push({ url: el.src, tag });
-                                }
-                                el.querySelectorAll('source').forEach((s) => {
-                                    if (s.src && !s.src.startsWith('blob:')) {
-                                        media.push({ url: s.src, tag, type: s.type || '' });
-                                    }
-                                });
-                            });
-                            return { ogTitle, ogImage, media };
-                        }"""
+                    meta_info = page.evaluate(
+                        """() => ({
+                            ogTitle: document.querySelector('meta[property="og:title"]')?.content || '',
+                            ogImage: document.querySelector('meta[property="og:image"]')?.content || '',
+                        })"""
                     )
-                    if dom_info.get("ogTitle"):
-                        page_title = dom_info["ogTitle"].strip()
-                    if dom_info.get("ogImage"):
-                        thumbnail = urljoin(final_url, dom_info["ogImage"].strip())
-                    for item in dom_info.get("media") or []:
-                        raw = item.get("url") or ""
-                        if not raw:
+                    if meta_info.get("ogTitle"):
+                        page_title = meta_info["ogTitle"].strip()
+                    if meta_info.get("ogImage"):
+                        thumbnail = urljoin(final_url, meta_info["ogImage"].strip())
+
+                    for frame in page.frames[:8]:
+                        try:
+                            frame_url = frame.url or final_url
+                            if not frame_url.startswith(("http://", "https://")):
+                                continue
+                            media_items = frame.evaluate(
+                                """() => {
+                                    const media = [];
+                                    document.querySelectorAll('video, audio').forEach((el) => {
+                                        const tag = el.tagName.toLowerCase();
+                                        if (el.currentSrc && !el.currentSrc.startsWith('blob:')) {
+                                            media.push({ url: el.currentSrc, tag });
+                                        }
+                                        if (el.src && !el.src.startsWith('blob:')) {
+                                            media.push({ url: el.src, tag });
+                                        }
+                                        el.querySelectorAll('source').forEach((s) => {
+                                            if (s.src && !s.src.startsWith('blob:')) {
+                                                media.push({ url: s.src, tag, type: s.type || '' });
+                                            }
+                                        });
+                                    });
+                                    return media;
+                                }"""
+                            )
+                            src_label = "browser_dom" if frame == page.main_frame else "browser_iframe_dom"
+                            for item in media_items or []:
+                                raw = item.get("url") or ""
+                                if not raw:
+                                    continue
+                                abs_u = urljoin(frame_url, raw)
+                                mtype = _classify_content_type(item.get("type", "")) or classify_media_url(abs_u)
+                                if mtype == "embed":
+                                    mtype = "audio" if item.get("tag") == "audio" else "video"
+                                add_candidate(abs_u, mtype, src_label, referer=frame_url, user_agent=user_agent)
+                        except Exception:
                             continue
-                        abs_u = urljoin(final_url, raw)
-                        mtype = _classify_content_type(item.get("type", "")) or classify_media_url(abs_u)
-                        if mtype == "embed":
-                            mtype = "audio" if item.get("tag") == "audio" else "video"
-                        add_candidate(abs_u, mtype, "browser_dom", referer=final_url, user_agent=user_agent)
                 except Exception:
                     pass
 
